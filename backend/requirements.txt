@@ -1,0 +1,13 @@
+fastapi
+uvicorn[standard]
+sqlalchemy
+pydantic
+pydantic-settings
+python-multipart
+PyJWT
+pwdlib[argon2]
+mcp
+google-genai
+python-dotenv
+httpx
+pytest
