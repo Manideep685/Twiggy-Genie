@@ -1,6 +1,7 @@
 import hashlib
 import uuid
 from datetime import datetime, timedelta
+import json
 
 from pydantic import AnyHttpUrl
 
@@ -22,6 +23,7 @@ from app.models.entities import (
     OrderItem,
     OrderConfirmation
 )
+import traceback
 
 
 RESOURCE_URL = "http://127.0.0.1:8001/mcp"
@@ -101,20 +103,52 @@ def normalize_allergen(allergen: str) -> str:
 
 
 def get_authenticated_user(db):
-
     token = get_access_token()
 
     if not token:
         raise ValueError("Authentication required")
 
+    try:
+        user_id = int(token.client_id)
+    except (ValueError, TypeError):
+        raise ValueError("Invalid authenticated user")
+
     user = db.query(User).filter(
-        User.id == int(token.client_id)
+        User.id == user_id
     ).first()
 
     if not user:
         raise ValueError("Authenticated user not found")
 
     return user
+
+def make_cart_snapshot(cart_items, db):
+    snapshot = []
+
+    for item in sorted(cart_items, key=lambda x: x.dish_id):
+        dish = db.query(Dish).filter(
+            Dish.id == item.dish_id
+        ).first()
+
+        if not dish:
+            raise ValueError(f"Dish {item.dish_id} not found")
+
+        snapshot.append({
+            "dish_id": dish.id,
+            "restaurant_id": dish.restaurant_id,
+            "quantity": item.quantity,
+            "unit_price": dish.price
+        })
+
+    snapshot_json = json.dumps(
+        snapshot,
+        sort_keys=True,
+        separators=(",", ":")
+    )
+
+    return hashlib.sha256(
+        snapshot_json.encode("utf-8")
+    ).hexdigest()
 
 
 def validate_diet_and_allergens(user, dish):
@@ -246,6 +280,61 @@ def get_menu(restaurant_id: str) -> list[dict]:
     finally:
         db.close()
 
+@mcp.tool()
+def get_cheapest_dishes(restaurant_id: str) -> dict:
+
+    """Find the cheapest dishes in a restaurant's menu."""
+
+    db = SessionLocal()
+
+    try:
+        restaurant = db.query(Restaurant).filter(
+            Restaurant.id == restaurant_id
+        ).first()
+
+        if not restaurant:
+            raise ValueError(
+                f"Restaurant {restaurant_id} not found"
+            )
+
+        dishes = db.query(Dish).filter(
+            Dish.restaurant_id == restaurant_id
+        ).all()
+
+        if not dishes:
+            return {
+                "restaurant_id": restaurant_id,
+                "message": "No dishes available."
+            }
+
+        # Python calculates the minimum price
+        minimum_price = min(dish.price for dish in dishes)
+
+        # Get every dish with that minimum price
+        cheapest_dishes = [
+            {
+                "dish_id": dish.id,
+                "name": dish.name,
+                "price": dish.price,
+                "veg_type": dish.veg_type,
+                "jain_friendly": dish.jain_friendly,
+                "allergens": dish.allergens,
+                "rating": dish.rating
+            }
+            for dish in dishes
+            if dish.price == minimum_price
+        ]
+
+        return {
+            "restaurant_id": restaurant_id,
+            "restaurant_name": restaurant.name,
+            "minimum_price": minimum_price,
+            "cheapest_dishes": cheapest_dishes
+        }
+
+    finally:
+        db.close()
+
 
 # ==========================================
 # TOOL 3: ADD TO CART
@@ -256,18 +345,19 @@ def add_to_cart(
     dish_id: str,
     quantity: int = 1
 ) -> dict:
-
     """Add a dish to the authenticated user's cart."""
-
-    if quantity < 1 or quantity > 20:
-        raise ValueError("Quantity must be between 1 and 20")
 
     db = SessionLocal()
 
     try:
+        # 1. Validate quantity
+        if quantity < 1 or quantity > 20:
+            raise ValueError("Quantity must be between 1 and 20")
 
+        # 2. Authenticate user
         user = get_authenticated_user(db)
 
+        # 3. Find dish
         dish = db.query(Dish).filter(
             Dish.id == dish_id
         ).first()
@@ -275,6 +365,7 @@ def add_to_cart(
         if not dish:
             raise ValueError(f"Dish {dish_id} not found")
 
+        # 4. Check restaurant availability
         restaurant = db.query(Restaurant).filter(
             Restaurant.id == dish.restaurant_id
         ).first()
@@ -282,15 +373,16 @@ def add_to_cart(
         if not restaurant or not restaurant.is_open:
             raise ValueError("Restaurant is currently closed")
 
+        # 5. Validate dietary and allergen restrictions
         validate_diet_and_allergens(user, dish)
 
+        # 6. Get or create active cart
         cart = db.query(Cart).filter(
             Cart.user_id == user.id,
             Cart.status == "ACTIVE"
         ).first()
 
         if not cart:
-
             cart = Cart(
                 user_id=user.id,
                 status="ACTIVE"
@@ -299,6 +391,7 @@ def add_to_cart(
             db.add(cart)
             db.flush()
 
+        # 7. Ensure cart contains items from only one restaurant
         existing_items = db.query(CartItem).filter(
             CartItem.cart_id == cart.id
         ).all()
@@ -317,14 +410,18 @@ def add_to_cart(
                     "Your cart already contains items from another restaurant"
                 )
 
+        # 8. Add or update cart item
         cart_item = db.query(CartItem).filter(
             CartItem.cart_id == cart.id,
             CartItem.dish_id == dish.id
         ).first()
 
         if cart_item:
+
             if cart_item.quantity + quantity > 20:
-                raise ValueError("Maximum quantity per dish is 20")
+                raise ValueError(
+                    "Maximum quantity per dish is 20"
+                )
 
             cart_item.quantity += quantity
 
@@ -338,8 +435,10 @@ def add_to_cart(
 
             db.add(cart_item)
 
+        # 9. Save changes
         db.commit()
 
+        # 10. Retrieve updated cart
         updated_items = db.query(CartItem).filter(
             CartItem.cart_id == cart.id
         ).all()
@@ -367,7 +466,9 @@ def add_to_cart(
                 "item_total": item_total
             })
 
+        # 11. Return successful response
         return {
+            "success": True,
             "message": "Dish added to cart successfully",
             "cart_id": cart.id,
             "restaurant": restaurant.name,
@@ -376,13 +477,29 @@ def add_to_cart(
             "currency": "INR"
         }
 
-    except Exception:
+    except ValueError as error:
+
         db.rollback()
+
+        # Return readable validation errors to the AI agent
+        return {
+            "success": False,
+            "error": str(error)
+        }
+
+    except Exception as error:
+
+        db.rollback()
+
+        print(
+            "Unexpected add_to_cart error:",
+            repr(error)
+        )
+
         raise
 
     finally:
         db.close()
-
 
 # ==========================================
 # TOOL 4: VIEW CART
@@ -542,12 +659,15 @@ def preview_order() -> dict:
 
         expires_at = datetime.utcnow() + timedelta(minutes=5)
 
+        cart_snapshot_hash = make_cart_snapshot(cart_items, db)
+
         confirmation = OrderConfirmation(
-            confirmation_id=confirmation_id,
-            user_id=user.id,
-            cart_id=cart.id,
-            expires_at=expires_at
-        )
+        confirmation_id=confirmation_id,
+        user_id=user.id,
+        cart_id=cart.id,
+        expires_at=expires_at,
+        cart_snapshot_hash=cart_snapshot_hash
+)
 
         db.add(confirmation)
         db.commit()
@@ -566,6 +686,14 @@ def preview_order() -> dict:
             "status": "AWAITING_CONFIRMATION",
             "currency": "INR"
         }
+
+    except Exception as e:
+        print("\n========== PREVIEW ORDER DEBUG ==========")
+        print("Exception Type:", type(e).__name__)
+        print("Exception Message:", str(e))
+        traceback.print_exc()
+        print("=========================================\n")
+        raise
 
     finally:
         db.close()
@@ -614,6 +742,35 @@ def place_order(
 
         if not cart:
             raise ValueError("Active cart not found")
+
+# Fetch cart items first
+        cart_items = db.query(CartItem).filter(
+        CartItem.cart_id == cart.id
+        ).all()
+
+        if not cart_items:
+            raise ValueError("Your cart is empty")
+
+# Verify cart snapshot
+        current_snapshot_hash = make_cart_snapshot(cart_items, db)
+
+        if not confirmation.cart_snapshot_hash:
+            raise ValueError(
+        "This confirmation is outdated. Please preview your order again."
+    )
+
+        if current_snapshot_hash != confirmation.cart_snapshot_hash:
+            raise ValueError(
+        "Your cart has changed since the preview. Please preview your order again."
+    )
+        # Verify that the cart has not changed since preview
+        current_snapshot_hash = make_cart_snapshot(cart_items, db)
+
+        if not confirmation.cart_snapshot_hash:
+            raise ValueError("This confirmation is outdated. Please preview your order again.")
+
+        if current_snapshot_hash != confirmation.cart_snapshot_hash:
+            raise ValueError("Your cart has changed since the preview. Please preview your order again.")
 
         cart_items = db.query(CartItem).filter(
             CartItem.cart_id == cart.id

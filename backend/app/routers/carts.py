@@ -5,66 +5,130 @@ from app.database import get_db
 from app.models.entities import User, Restaurant, Dish, Cart, CartItem
 from app.routers.auth import get_current_user
 
+
 router = APIRouter(
     prefix="/api/cart",
     tags=["Cart"]
 )
 
 
-# ADD ITEM TO CART
 @router.post("/add")
 def add_to_cart(
     dish_id: str,
     quantity: int = 1,
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
 ):
     if quantity < 1:
         raise HTTPException(400, "Quantity must be at least 1")
 
-    dish = db.query(Dish).filter(
-        Dish.id == dish_id
-    ).first()
+    dish = db.query(Dish).filter(Dish.id == dish_id).first()
 
     if not dish:
         raise HTTPException(404, "Dish not found")
+
+    # 1. DIETARY RESTRICTIONS
+
+    if user.diet == "veg" and dish.veg_type != "veg":
+        raise HTTPException(
+            status_code=400,
+            detail="This dish does not meet your vegetarian preference"
+        )
+
+    if user.diet == "eggetarian" and dish.veg_type == "nonveg":
+        raise HTTPException(
+            status_code=400,
+            detail="Non-vegetarian dishes are not allowed for eggetarian users"
+        )
+
+    if user.diet == "jain" and not dish.jain_friendly:
+        raise HTTPException(
+            status_code=400,
+            detail="This dish is not Jain-friendly"
+        )
+
+    # 2. ALLERGEN PROTECTION
+
+    # ALLERGEN CHECK
+
+    user_allergens = {
+    allergen.lower().strip().rstrip("s")
+    for allergen in (user.allergens or [])
+    }
+
+    dish_allergens = {
+    allergen.lower().strip().rstrip("s")
+    for allergen in (dish.allergens or [])
+    }
+
+    matched_allergens = user_allergens.intersection(dish_allergens)
+
+    if matched_allergens:
+        raise HTTPException(
+        status_code=400,
+        detail={
+            "message": "Dish contains allergens from your profile",
+            "matched_allergens": list(matched_allergens)
+        }
+    )
+
+    dish_allergens = {
+        allergen.lower()
+        for allergen in (dish.allergens or [])
+    }
+
+    matched_allergens = user_allergens.intersection(dish_allergens)
+
+    if matched_allergens:
+        raise HTTPException(
+            status_code=400,
+            detail={
+                "message": "Dish contains allergens from your profile",
+                "matched_allergens": list(matched_allergens)
+            }
+        )
+
+    # 3. RESTAURANT AVAILABILITY
 
     restaurant = db.query(Restaurant).filter(
         Restaurant.id == dish.restaurant_id
     ).first()
 
     if not restaurant or not restaurant.is_open:
-        raise HTTPException(400, "Restaurant is currently closed")
+        raise HTTPException(400, "Restaurant is closed")
 
-    # Find or create the user's active cart
+    # 4. GET OR CREATE ACTIVE CART
+
     cart = db.query(Cart).filter(
-        Cart.user_id == current_user.id,
+        Cart.user_id == user.id,
         Cart.status == "ACTIVE"
     ).first()
 
     if not cart:
-        cart = Cart(user_id=current_user.id, status="ACTIVE")
+        cart = Cart(user_id=user.id)
         db.add(cart)
         db.commit()
         db.refresh(cart)
 
-    # Prevent mixing dishes from different restaurants
+    # 5. SINGLE RESTAURANT RESTRICTION
+
     existing_items = db.query(CartItem).filter(
         CartItem.cart_id == cart.id
     ).all()
 
     if existing_items:
-        existing_dish = db.query(Dish).filter(
+        first_dish = db.query(Dish).filter(
             Dish.id == existing_items[0].dish_id
         ).first()
 
-        if existing_dish.restaurant_id != dish.restaurant_id:
+        if first_dish.restaurant_id != dish.restaurant_id:
             raise HTTPException(
                 400,
-                "Your cart contains items from another restaurant. Clear it first."
+                "You can only order from one restaurant at a time"
             )
 
-    # Add or update item
+    # 6. ADD OR UPDATE ITEM
+
     item = db.query(CartItem).filter(
         CartItem.cart_id == cart.id,
         CartItem.dish_id == dish_id
@@ -81,11 +145,9 @@ def add_to_cart(
         db.add(item)
 
     db.commit()
-    db.refresh(item)
 
     return {
-        "message": "Item added to cart successfully",
-        "user_id": current_user.id,
+        "message": "Item added successfully",
         "dish": dish.name,
         "quantity": item.quantity
     }
@@ -94,20 +156,16 @@ def add_to_cart(
 # VIEW USER'S CART
 @router.get("/")
 def view_cart(
-    current_user: User = Depends(get_current_user),
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
 ):
     cart = db.query(Cart).filter(
-        Cart.user_id == current_user.id,
+        Cart.user_id == user.id,
         Cart.status == "ACTIVE"
     ).first()
 
     if not cart:
-        return {
-            "user_id": current_user.id,
-            "items": [],
-            "total": 0
-        }
+        return {"items": [], "total": 0}
 
     items = db.query(CartItem).filter(
         CartItem.cart_id == cart.id
@@ -121,9 +179,6 @@ def view_cart(
             Dish.id == item.dish_id
         ).first()
 
-        if not dish:
-            continue
-
         subtotal = dish.price * item.quantity
         total += subtotal
 
@@ -131,12 +186,12 @@ def view_cart(
             "dish_id": dish.id,
             "dish_name": dish.name,
             "quantity": item.quantity,
-            "unit_price": dish.price,
+            "price": dish.price,
             "subtotal": subtotal
         })
 
     return {
-        "user_id": current_user.id,
+        "user_id": user.id,
         "items": result,
         "total": total
     }

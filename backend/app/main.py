@@ -5,6 +5,8 @@ from app.routers import restaurants
 from app.routers import menus
 from app.routers import carts
 from app.routers import auth
+from app.routers import orders
+
 
 Base.metadata.create_all(bind=engine)
 
@@ -18,6 +20,7 @@ app.include_router(restaurants.router)
 app.include_router(menus.router)
 app.include_router(carts.router)
 app.include_router(auth.router)
+app.include_router(orders.router)
 
 
 @app.get("/")

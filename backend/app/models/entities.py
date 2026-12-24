@@ -136,18 +136,27 @@ class OrderItem(Base):
 
 
 # ORDER CONFIRMATION TABLE
+# ORDER CONFIRMATION TABLE
 class OrderConfirmation(Base):
     __tablename__ = "order_confirmations"
 
     id = Column(Integer, primary_key=True)
 
-    confirmation_id = Column(String(100), unique=True, index=True)
+    confirmation_id = Column(
+        String(100),
+        unique=True,
+        index=True
+    )
 
     user_id = Column(Integer, ForeignKey("users.id"))
     cart_id = Column(Integer, ForeignKey("carts.id"))
 
+    # Snapshot of cart contents at preview time
+    cart_snapshot_hash = Column(String(64), nullable=True)
+
     expires_at = Column(DateTime(timezone=True))
     consumed_at = Column(DateTime(timezone=True), nullable=True)
+    cart_snapshot_hash = Column(String(64), nullable=True)
 
 # AUTH TOKEN TABLE
 class AuthToken(Base):
