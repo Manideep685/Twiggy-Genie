@@ -5,11 +5,17 @@ from app.database import get_db
 from app.models.entities import User, Restaurant, Dish, Cart, CartItem
 from app.routers.auth import get_current_user
 
-
 router = APIRouter(
     prefix="/api/cart",
     tags=["Cart"]
 )
+
+
+def get_active_cart(db: Session, user: User):
+    return db.query(Cart).filter(
+        Cart.user_id == user.id,
+        Cart.status == "ACTIVE"
+    ).first()
 
 
 @router.post("/add")
@@ -27,69 +33,41 @@ def add_to_cart(
     if not dish:
         raise HTTPException(404, "Dish not found")
 
-    # 1. DIETARY RESTRICTIONS
-
+    # Dietary restrictions
     if user.diet == "veg" and dish.veg_type != "veg":
-        raise HTTPException(
-            status_code=400,
-            detail="This dish does not meet your vegetarian preference"
-        )
+        raise HTTPException(400, "This dish does not meet your vegetarian preference")
 
     if user.diet == "eggetarian" and dish.veg_type == "nonveg":
-        raise HTTPException(
-            status_code=400,
-            detail="Non-vegetarian dishes are not allowed for eggetarian users"
-        )
+        raise HTTPException(400, "Non-vegetarian dishes are not allowed for eggetarian users")
 
     if user.diet == "jain" and not dish.jain_friendly:
-        raise HTTPException(
-            status_code=400,
-            detail="This dish is not Jain-friendly"
-        )
+        raise HTTPException(400, "This dish is not Jain-friendly")
 
-    # 2. ALLERGEN PROTECTION
-
-    # ALLERGEN CHECK
+    # Allergen protection
+    def normalize(value):
+        value = value.lower().strip()
+        return value.rstrip("s")
 
     user_allergens = {
-    allergen.lower().strip().rstrip("s")
-    for allergen in (user.allergens or [])
+        normalize(a) for a in (user.allergens or [])
     }
 
     dish_allergens = {
-    allergen.lower().strip().rstrip("s")
-    for allergen in (dish.allergens or [])
+        normalize(a) for a in (dish.allergens or [])
     }
 
-    matched_allergens = user_allergens.intersection(dish_allergens)
+    matched = user_allergens.intersection(dish_allergens)
 
-    if matched_allergens:
-        raise HTTPException(
-        status_code=400,
-        detail={
-            "message": "Dish contains allergens from your profile",
-            "matched_allergens": list(matched_allergens)
-        }
-    )
-
-    dish_allergens = {
-        allergen.lower()
-        for allergen in (dish.allergens or [])
-    }
-
-    matched_allergens = user_allergens.intersection(dish_allergens)
-
-    if matched_allergens:
+    if matched:
         raise HTTPException(
             status_code=400,
             detail={
                 "message": "Dish contains allergens from your profile",
-                "matched_allergens": list(matched_allergens)
+                "matched_allergens": list(matched)
             }
         )
 
-    # 3. RESTAURANT AVAILABILITY
-
+    # Restaurant availability
     restaurant = db.query(Restaurant).filter(
         Restaurant.id == dish.restaurant_id
     ).first()
@@ -97,12 +75,8 @@ def add_to_cart(
     if not restaurant or not restaurant.is_open:
         raise HTTPException(400, "Restaurant is closed")
 
-    # 4. GET OR CREATE ACTIVE CART
-
-    cart = db.query(Cart).filter(
-        Cart.user_id == user.id,
-        Cart.status == "ACTIVE"
-    ).first()
+    # Get or create active cart
+    cart = get_active_cart(db, user)
 
     if not cart:
         cart = Cart(user_id=user.id)
@@ -110,8 +84,7 @@ def add_to_cart(
         db.commit()
         db.refresh(cart)
 
-    # 5. SINGLE RESTAURANT RESTRICTION
-
+    # One restaurant per cart
     existing_items = db.query(CartItem).filter(
         CartItem.cart_id == cart.id
     ).all()
@@ -121,14 +94,13 @@ def add_to_cart(
             Dish.id == existing_items[0].dish_id
         ).first()
 
-        if first_dish.restaurant_id != dish.restaurant_id:
+        if first_dish and first_dish.restaurant_id != dish.restaurant_id:
             raise HTTPException(
                 400,
                 "You can only order from one restaurant at a time"
             )
 
-    # 6. ADD OR UPDATE ITEM
-
+    # Add or update item
     item = db.query(CartItem).filter(
         CartItem.cart_id == cart.id,
         CartItem.dish_id == dish_id
@@ -153,16 +125,13 @@ def add_to_cart(
     }
 
 
-# VIEW USER'S CART
+# View cart
 @router.get("/")
 def view_cart(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user)
 ):
-    cart = db.query(Cart).filter(
-        Cart.user_id == user.id,
-        Cart.status == "ACTIVE"
-    ).first()
+    cart = get_active_cart(db, user)
 
     if not cart:
         return {"items": [], "total": 0}
@@ -179,6 +148,9 @@ def view_cart(
             Dish.id == item.dish_id
         ).first()
 
+        if not dish:
+            continue
+
         subtotal = dish.price * item.quantity
         total += subtotal
 
@@ -194,4 +166,57 @@ def view_cart(
         "user_id": user.id,
         "items": result,
         "total": total
+    }
+
+
+# Remove individual dish
+@router.delete("/{dish_id}")
+def remove_from_cart(
+    dish_id: str,
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    cart = get_active_cart(db, user)
+
+    if not cart:
+        raise HTTPException(404, "Active cart not found")
+
+    item = db.query(CartItem).filter(
+        CartItem.cart_id == cart.id,
+        CartItem.dish_id == dish_id
+    ).first()
+
+    if not item:
+        raise HTTPException(404, "Item not found in cart")
+
+    db.delete(item)
+    db.commit()
+
+    return {
+        "message": "Item removed successfully",
+        "dish_id": dish_id
+    }
+
+
+# Clear entire cart
+@router.delete("/clear")
+def clear_cart(
+    db: Session = Depends(get_db),
+    user: User = Depends(get_current_user)
+):
+    cart = get_active_cart(db, user)
+
+    if not cart:
+        return {
+            "message": "Cart is already empty"
+        }
+
+    db.query(CartItem).filter(
+        CartItem.cart_id == cart.id
+    ).delete(synchronize_session=False)
+
+    db.commit()
+
+    return {
+        "message": "Cart cleared successfully"
     }

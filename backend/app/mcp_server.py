@@ -592,7 +592,6 @@ def view_cart() -> dict:
 
 @mcp.tool()
 def preview_order() -> dict:
-
     """
     Preview the order and generate a confirmation ID.
     Confirmation expires after five minutes.
@@ -601,7 +600,6 @@ def preview_order() -> dict:
     db = SessionLocal()
 
     try:
-
         user = get_authenticated_user(db)
 
         cart = db.query(Cart).filter(
@@ -610,14 +608,20 @@ def preview_order() -> dict:
         ).first()
 
         if not cart:
-            raise ValueError("Your cart is empty")
+            return {
+                "success": False,
+                "message": "Your cart is empty. Please add items before previewing your order."
+            }
 
         cart_items = db.query(CartItem).filter(
             CartItem.cart_id == cart.id
         ).all()
 
         if not cart_items:
-            raise ValueError("Your cart is empty")
+            return {
+                "success": False,
+                "message": "Your cart is empty. Please add items before previewing your order."
+            }
 
         items = []
         total_amount = 0
@@ -630,16 +634,31 @@ def preview_order() -> dict:
             ).first()
 
             if not dish:
-                raise ValueError(f"Dish {item.dish_id} not found")
+                return {
+                    "success": False,
+                    "message": f"Dish {item.dish_id} was not found."
+                }
 
             restaurant = db.query(Restaurant).filter(
                 Restaurant.id == dish.restaurant_id
             ).first()
 
             if not restaurant or not restaurant.is_open:
-                raise ValueError("Restaurant is currently closed")
+                return {
+                    "success": False,
+                    "message": "Restaurant is currently closed."
+                }
 
-            validate_diet_and_allergens(user, dish)
+            try:
+                validate_diet_and_allergens(user, dish)
+            except Exception:
+                return {
+                    "success": False,
+                    "message": (
+                        f"{dish.name} violates your dietary or allergen "
+                        "restrictions. Please remove it from your cart."
+                    )
+                }
 
             if restaurant_name is None:
                 restaurant_name = restaurant.name
@@ -655,6 +674,18 @@ def preview_order() -> dict:
                 "item_total": item_total
             })
 
+        # Check user's budget
+        if total_amount > user.budget:
+            return {
+                "success": False,
+                "message": (
+                    f"Your cart total is ₹{total_amount}, "
+                    f"which exceeds your budget of ₹{user.budget}."
+                ),
+                "total_amount": total_amount,
+                "budget": user.budget
+            }
+
         confirmation_id = str(uuid.uuid4())
 
         expires_at = datetime.utcnow() + timedelta(minutes=5)
@@ -662,17 +693,18 @@ def preview_order() -> dict:
         cart_snapshot_hash = make_cart_snapshot(cart_items, db)
 
         confirmation = OrderConfirmation(
-        confirmation_id=confirmation_id,
-        user_id=user.id,
-        cart_id=cart.id,
-        expires_at=expires_at,
-        cart_snapshot_hash=cart_snapshot_hash
-)
+            confirmation_id=confirmation_id,
+            user_id=user.id,
+            cart_id=cart.id,
+            expires_at=expires_at,
+            cart_snapshot_hash=cart_snapshot_hash
+        )
 
         db.add(confirmation)
         db.commit()
 
         return {
+            "success": True,
             "message": "Order preview generated successfully",
             "confirmation_id": confirmation_id,
             "expires_at": expires_at.isoformat(),
@@ -681,19 +713,25 @@ def preview_order() -> dict:
             "items": items,
             "total_amount": total_amount,
             "budget": user.budget,
-            "budget_exceeded": total_amount > user.budget,
+            "budget_exceeded": False,
             "extra_confirmation_required": total_amount > 2000,
             "status": "AWAITING_CONFIRMATION",
             "currency": "INR"
         }
 
     except Exception as e:
+        db.rollback()
+
         print("\n========== PREVIEW ORDER DEBUG ==========")
         print("Exception Type:", type(e).__name__)
         print("Exception Message:", str(e))
         traceback.print_exc()
         print("=========================================\n")
-        raise
+
+        return {
+            "success": False,
+            "message": "Unable to generate order preview. Please try again."
+        }
 
     finally:
         db.close()
