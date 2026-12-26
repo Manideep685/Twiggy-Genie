@@ -11,3 +11,14 @@ __pycache__/
 .idea/
 *.log
 twiggy_dataset.zip
+# Frontend
+node_modules/
+dist/
+
+# Python
+.pytest_cache/
+.mypy_cache/
+
+# OS
+.DS_Store
+Thumbs.db
