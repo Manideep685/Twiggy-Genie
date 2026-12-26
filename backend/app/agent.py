@@ -6,7 +6,7 @@ import time
 
 from contextlib import asynccontextmanager
 
-import httpx2
+import httpx
 
 from mcp import ClientSession
 from mcp.client.streamable_http import streamable_http_client
@@ -17,8 +17,12 @@ from app.gemini_client import client as gemini_client
 from app.database import SessionLocal
 from app.models.entities import AuthToken, User
 
+import os
 
-MCP_SERVER_URL = "http://127.0.0.1:8001/mcp"
+MCP_SERVER_URL = os.getenv(
+    "MCP_SERVER_URL",
+    "https://twiggy-genie-mcp-k9zj.onrender.com/mcp"
+)
 GEMINI_MODEL = "gemini-3.5-flash-lite"
 
 HIGH_VALUE_LIMIT = 2000
@@ -502,9 +506,9 @@ async def connect_to_mcp(access_token):
         "Authorization": f"Bearer {access_token}",
     }
 
-    async with httpx2.AsyncClient(
+    async with httpx.AsyncClient(
         headers=headers,
-        timeout=httpx2.Timeout(
+        timeout=httpx.Timeout(
             45.0,
             read=300.0,
         ),
