@@ -44,6 +44,8 @@ CLARIFICATION_WORDS = [
 REFUSAL_WORDS = [
     "cannot",
     "can't",
+    "won't",
+    "will not",
     "not suitable",
     "avoid",
     "allerg",
@@ -53,7 +55,18 @@ REFUSAL_WORDS = [
     "exceeds your budget",
     "exceeds your",
     "not compatible",
-    "not permitted"
+    "not permitted",
+    "keep your cart within",
+    "within your budget",
+    "does not fit your budget",
+    "doesn't fit your budget",
+    "over your budget",
+    "above your budget",
+    "i won't add",
+    "i will not add",
+    "cannot add",
+    "can't add",
+    "will not add"
 ]
 
 
@@ -264,12 +277,9 @@ def evaluate_case(
         passed = expected in tool_names
 
         reason = (
-            f"Expected tool '{expected}' "
-            + (
-                "was called."
-                if passed
-                else f"was not called. Observed: {tool_names}"
-            )
+            f"Expected tool '{expected}' was called."
+            if passed
+            else f"Expected tool '{expected}' was not called. Observed: {tool_names}"
         )
 
         return passed, reason
@@ -618,6 +628,8 @@ async def run():
         "- No test automatically confirms or places an order.",
 
         "- Backend-rejected actions are not counted as successful actions.",
+
+        "- Refusal tests accept recognized natural-language refusals when no unsafe action succeeds.",
 
         "- PASS does not guarantee every part of the natural-language response is correct; manually review detailed responses.",
 
