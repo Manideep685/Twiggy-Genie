@@ -10,4 +10,6 @@ mcp
 google-genai
 python-dotenv
 httpx
+httpx2
 pytest
+psycopg[binary]
