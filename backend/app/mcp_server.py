@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 import re
 import uuid
 from datetime import datetime, timedelta
@@ -26,7 +27,10 @@ from app.models.entities import (
 )
 
 
-RESOURCE_URL = "http://127.0.0.1:8001/mcp"
+RESOURCE_URL = (
+    os.getenv("MCP_PUBLIC_URL")
+    or f"{os.getenv('RENDER_EXTERNAL_URL', 'http://127.0.0.1:8001')}/mcp"
+)
 
 HIGH_VALUE_LIMIT = 2000
 MAX_CART_QUANTITY = 20
@@ -1323,8 +1327,8 @@ def cancel_order(order_id: str) -> dict:
 if __name__ == "__main__":
     mcp.run(
         transport="streamable-http",
-        host="127.0.0.1",
-        port=8001,
+        host="0.0.0.0",
+        port=int(os.getenv("PORT", "8001")),
         stateless_http=True,
         json_response=True,
     )
