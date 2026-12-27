@@ -32,6 +32,7 @@ RESOURCE_URL = (
     or f"{os.getenv('RENDER_EXTERNAL_URL', 'http://127.0.0.1:8001')}/mcp"
 )
 
+
 HIGH_VALUE_LIMIT = 2000
 MAX_CART_QUANTITY = 20
 
