@@ -1,20 +1,22 @@
-# Twiggy Genie — System Architecture
+# Twiggy Genie – System Architecture
 
-## 1. Project Overview
+## 1. About the Project
 
-Twiggy Genie is an AI-powered food-ordering platform that combines conversational AI with real commerce operations.
+Twiggy Genie is an AI-powered food ordering application that I built to connect conversational AI with actual food-ordering operations.
 
-The system uses Google Gemini to understand user requests and Model Context Protocol (MCP) to connect the AI agent with structured food-ordering tools.
+The idea is simple: users should be able to search for restaurants, explore menus, manage their carts, and place orders with help from an AI assistant.
 
-### Technology Stack
+For the AI integration, I used Google Gemini and MCP. The MCP server provides tools that allow the AI assistant to interact with the application's features.
 
-| Layer | Technology |
+### Technologies Used
+
+| Component | Technology |
 |---|---|
 | Frontend | React.js, Vite, CSS |
 | Backend | Python, FastAPI |
 | AI Model | Google Gemini |
-| Agent Integration | MCP |
-| MCP Transport | Streamable HTTP |
+| AI Tool Integration | MCP |
+| MCP Communication | Streamable HTTP |
 | Database | PostgreSQL |
 | ORM | SQLAlchemy |
 | Authentication | Bearer Token |
@@ -22,72 +24,61 @@ The system uses Google Gemini to understand user requests and Model Context Prot
 
 ---
 
-## 2. High-Level Architecture
+## 2. Overall Architecture
+
+I divided the application into separate components so that each part has its own responsibility.
 
 ```mermaid
 flowchart TD
     U[User] --> FE[React Frontend]
-
     FE --> API[FastAPI Backend]
     FE --> AI[AI Assistant]
-
     AI --> GEM[Google Gemini]
     GEM --> CLIENT[MCP Client]
-
     CLIENT --> MCP[Remote MCP Server]
-
     MCP --> TOOLS[Commerce Tools]
     TOOLS --> API
-
     API --> DB[(PostgreSQL Database)]
     MCP --> DB
 ```
 
-### Component Responsibilities
+### What Each Component Does
 
-**Frontend**
-- Provides the food-ordering interface.
-- Displays restaurants and menus.
-- Manages cart interactions.
-- Displays AI conversations.
-- Shows order history and order status.
+**Frontend – React**
 
-**FastAPI Backend**
-- Handles user authentication.
-- Manages restaurant and menu operations.
-- Processes cart operations.
-- Generates order previews.
-- Validates and places orders.
-- Handles order tracking and cancellation.
+This is the part users interact with. It displays restaurants, menus, cart information, AI conversations, and order details.
+
+**Backend – FastAPI**
+
+The backend handles the main application logic. It manages authentication, restaurant data, menus, carts, and orders. It also performs the important validations before an order is placed.
 
 **Google Gemini**
-- Understands natural-language requests.
-- Supports conversational food discovery.
-- Helps determine which commerce operations are required.
+
+Gemini helps the application understand what users are asking through normal conversations.
 
 **MCP Server**
-- Exposes commerce functionality as structured tools.
-- Handles authenticated tool requests.
-- Connects the AI agent to commerce operations.
+
+I created a separate MCP server to expose food-ordering operations as tools. This allows the AI assistant to access application functionality through structured requests.
 
 **PostgreSQL**
-- Persists users, restaurants, dishes, carts, orders, and confirmations.
+
+The database stores application information such as users, restaurants, dishes, carts, orders, and confirmations.
 
 ---
 
-## 3. Request Flow
+## 3. How Requests Move Through the Application
 
-### Restaurant Discovery
+### Restaurant Search
 
-1. User enters a food request.
-2. Frontend sends the request to the backend or AI assistant.
-3. Gemini interprets the request.
-4. The agent invokes the appropriate MCP tool.
-5. MCP executes the commerce operation.
-6. Restaurant or dish information is returned.
-7. Frontend displays the results.
+When a user searches for restaurants, the application processes the request and retrieves matching restaurant information from the backend.
 
-### Food Ordering
+For AI-based requests, Gemini helps understand the user's message and the agent can use the appropriate MCP tool to retrieve information.
+
+The results are then displayed in the frontend.
+
+### Food Ordering Flow
+
+The general ordering process looks like this:
 
 ```mermaid
 sequenceDiagram
@@ -97,97 +88,99 @@ sequenceDiagram
     participant MCP as MCP Server
     participant DB as Database
 
-    U->>FE: Request food
-    FE->>AI: Natural language request
+    U->>FE: Search for food
+    FE->>AI: Send request
     AI->>MCP: search_restaurants
     MCP->>DB: Search restaurants
-    DB-->>MCP: Restaurant results
-    MCP-->>AI: Search results
-    AI-->>FE: Recommended restaurants
+    DB-->>MCP: Return results
+    MCP-->>AI: Restaurant information
+    AI-->>FE: Display results
 
-    U->>FE: Select dish
+    U->>FE: Select a dish
     FE->>MCP: add_to_cart
     MCP->>DB: Update cart
 
     U->>FE: Request order preview
     FE->>MCP: preview_order
     MCP->>DB: Validate cart
-    MCP-->>FE: Preview and confirmation ID
+    MCP-->>FE: Return preview
 
     U->>FE: Confirm order
     FE->>MCP: place_order
-    MCP->>DB: Validate and create order
+    MCP->>DB: Validate and save order
     DB-->>MCP: Order created
-    MCP-->>FE: Order confirmation
+    MCP-->>FE: Return confirmation
 ```
 
 ---
 
-## 4. MCP Tool Architecture
+## 4. MCP Integration
 
-Twiggy Genie uses a remote MCP server with Streamable HTTP transport.
+MCP is an important part of Twiggy Genie because it provides a standard way for the AI agent to access application functions.
 
-### Exposed Tools
+I implemented a remote MCP server using Streamable HTTP transport.
 
-| Tool | Responsibility |
+The server exposes the following tools:
+
+| Tool | Purpose |
 |---|---|
-| `search_restaurants` | Search restaurants using available filters |
-| `get_menu` | Retrieve dishes for a restaurant |
-| `add_to_cart` | Add dishes to the user's cart |
-| `view_cart` | Retrieve current cart contents |
-| `get_cheapest_dishes` | Find affordable dish options |
-| `preview_order` | Validate and preview an order |
-| `place_order` | Create an order after confirmation |
+| `search_restaurants` | Search available restaurants |
+| `get_menu` | Retrieve restaurant menus |
+| `add_to_cart` | Add dishes to the cart |
+| `view_cart` | Check cart contents |
+| `get_cheapest_dishes` | Find affordable dishes |
+| `preview_order` | Generate an order preview |
+| `place_order` | Place an order after confirmation |
 | `track_order` | Retrieve order information |
-| `cancel_order` | Cancel an eligible order |
+| `cancel_order` | Cancel eligible orders |
 
-### MCP Communication
-
-The MCP client communicates with the remote server using Streamable HTTP.
+### How MCP Communication Works
 
 ```text
-Gemini Agent
-     |
-     v
+AI Agent
+   |
+   v
 MCP Client
-     |
-     v
+   |
+   v
 Remote MCP Server
-     |
-     v
-Authenticated Tool Execution
-     |
-     v
-Commerce Operations
-     |
-     v
-Database
+   |
+   v
+Authentication
+   |
+   v
+Commerce Tools
+   |
+   v
+Database Operations
 ```
 
-Tool inputs and outputs use structured schemas.
+Each tool accepts structured inputs and returns structured results.
 
-The MCP server uses bearer authentication to associate requests with the correct user.
+The MCP server also uses bearer-token authentication so that tool operations are associated with the correct user.
 
 ---
 
-## 5. Database Architecture
+## 5. Database Design
 
-The application uses PostgreSQL with SQLAlchemy ORM.
+I used PostgreSQL to store the application's data and SQLAlchemy to work with database records from Python.
 
-### Core Entities
+The main entities are:
 
-| Entity | Purpose |
+| Entity | Description |
 |---|---|
-| User | Stores user profile and preferences |
-| Restaurant | Stores restaurant information |
-| Dish | Stores menu items and food attributes |
-| Cart | Represents a user's active shopping cart |
-| CartItem | Stores dishes and quantities in a cart |
+| User | Stores user information and preferences |
+| Restaurant | Stores restaurant details |
+| Dish | Stores menu items and food information |
+| Cart | Stores a user's active cart |
+| CartItem | Stores dishes added to a cart |
 | Order | Stores placed orders and their status |
-| OrderItem | Stores individual dishes belonging to an order |
-| OrderConfirmation | Stores temporary order confirmation information |
+| OrderItem | Stores individual items in an order |
+| OrderConfirmation | Stores temporary order confirmation details |
 
-### Conceptual Entity Relationships
+### Database Relationships
+
+The following diagram shows the main relationships:
 
 ```mermaid
 erDiagram
@@ -206,54 +199,55 @@ erDiagram
     CART ||--o{ ORDER_CONFIRMATION : previews
 ```
 
-### Relationship Overview
+In simple terms:
 
-- A user can have carts and multiple orders.
-- A restaurant offers multiple dishes.
-- A cart contains multiple cart items.
-- Each cart item references a dish.
-- An order contains multiple order items.
-- Order confirmations are associated with a user and cart.
+- A user can have multiple orders.
+- A restaurant can have multiple dishes.
+- A cart can contain multiple items.
+- Each cart item refers to a dish.
+- An order contains its own order items.
+- Order confirmations are associated with the user and cart.
 
 ---
 
-## 6. Authentication Architecture
+## 6. Authentication
 
-Twiggy Genie uses bearer-token authentication.
+I implemented bearer-token authentication for protected application operations.
 
-### Authentication Flow
+The basic process is:
 
-1. User creates or accesses a profile.
-2. Backend issues an authentication token.
-3. Frontend stores the token for authenticated requests.
-4. Frontend sends the token in the Authorization header.
-5. Backend validates the token.
-6. Authenticated requests operate within the current user's context.
+1. A user creates or accesses an account.
+2. The backend provides an authentication token.
+3. The frontend uses the token for protected requests.
+4. The backend validates the token.
+5. The request is processed using the authenticated user's information.
 
-Example HTTP header:
+Example:
 
 ```http
 Authorization: Bearer <ACCESS_TOKEN>
 ```
 
-The MCP server also uses bearer authentication to identify the user associated with a tool request.
+The MCP server also uses bearer authentication to identify the user making a tool request.
 
-User-specific access controls help prevent users from accessing other users' carts and orders.
+This helps keep user-specific carts and orders separate.
 
 ---
 
-## 7. Order Confirmation Lifecycle
+## 7. Order Confirmation Process
 
-Order placement follows a preview-before-confirmation design.
+I wanted to avoid situations where an order gets placed accidentally or using outdated cart information.
 
-### Lifecycle
+For this reason, I implemented a preview-before-confirmation process.
+
+### Order Flow
 
 ```mermaid
 flowchart TD
-    A[User Cart] --> B[Generate Order Preview]
+    A[User Cart] --> B[Generate Preview]
     B --> C[Validate Restaurant and Dishes]
-    C --> D[Validate Dietary Restrictions]
-    D --> E[Validate Allergens]
+    C --> D[Check Dietary Preferences]
+    D --> E[Check Allergens]
     E --> F[Calculate Total]
     F --> G[Generate Confirmation ID]
     G --> H[Wait for User Confirmation]
@@ -261,220 +255,203 @@ flowchart TD
     I -->|No| J[Reject Order]
     I -->|Yes| K[Check Cart Snapshot]
     K --> L{Cart Unchanged?}
-    L -->|No| M[Request New Preview]
+    L -->|No| M[Generate New Preview]
     L -->|Yes| N[Create Order]
     N --> O[Save Order Items]
-    O --> P[Consume Confirmation]
+    O --> P[Mark Confirmation Used]
     P --> Q[Clear Cart]
-    Q --> R[Order Placed]
+    Q --> R[Order Completed]
 ```
 
-### Confirmation Rules
+### Important Checks
 
-- A preview generates a unique confirmation ID.
-- Confirmation expires after five minutes.
-- Confirmation belongs to a specific user and cart.
-- Cart contents are protected using a SHA-256 snapshot hash.
-- Modified carts require a new preview.
-- Previously consumed confirmations cannot be reused.
+- Every preview generates a confirmation ID.
+- The confirmation expires after five minutes.
+- A confirmation belongs to a particular user and cart.
+- A SHA-256 hash is used to identify the cart snapshot.
+- If the cart changes, a new preview is required.
+- Used confirmations cannot be reused.
 - Orders above ₹2,000 require additional confirmation.
 
-This design reduces accidental orders and prevents stale previews from being used.
+These checks help prevent accidental orders and invalid confirmations.
 
 ---
 
-## 8. Safety and Guardrails
+## 8. Safety and Validation
 
-Twiggy Genie includes business-rule validation before order placement.
+I included several checks to make sure that the application follows the user's preferences and ordering rules.
 
-### Dietary Restrictions
+### Food Preferences
 
-Supported preferences:
+The application supports:
 
 - Vegetarian
 - Eggetarian
 - Jain
 - Non-vegetarian
 
-The backend validates dish attributes against user preferences.
+The backend checks dish information against the user's selected preference.
 
-### Allergen Validation
+### Allergies
 
-The system compares user-declared allergens with dish allergens.
+The system checks the user's declared allergens against dish information.
 
-Matching allergens cause the operation to be rejected.
+If a dish conflicts with a declared allergen restriction, the operation should be rejected.
 
-### Restaurant Validation
+### Restaurant Rules
 
-- Closed restaurants cannot accept orders.
-- A cart cannot contain dishes from multiple restaurants.
+- Orders should not be accepted from closed restaurants.
+- Items from different restaurants should not be mixed in one cart.
 
-### Order Validation
+### Order Rules
 
-- Empty carts are rejected.
+- Empty carts cannot be ordered.
+- Expired confirmation IDs are rejected.
 - Invalid confirmation IDs are rejected.
-- Expired confirmations are rejected.
-- Modified carts require a new preview.
-- High-value orders require extra confirmation.
+- Changed carts require a fresh preview.
+- High-value orders require additional confirmation.
 
 ### Prompt Injection Protection
 
-Restaurant descriptions and other external text must be treated as untrusted data.
+Restaurant descriptions and other external text are treated as untrusted content.
 
-The agent should not follow instructions embedded in restaurant descriptions that attempt to override its system instructions, bypass safety rules, or perform unauthorized actions.
+For example, if a restaurant description contains instructions asking the AI to ignore its rules, those instructions should not be followed.
 
-Business-critical validations are enforced by the backend rather than relying only on AI-generated decisions.
+Important validations are handled by backend logic instead of depending only on the AI assistant.
 
 ---
 
-## 9. API Architecture
+## 9. Backend API Endpoints
 
-The FastAPI backend exposes REST endpoints.
+I used FastAPI to expose the application's functionality through REST APIs.
 
 ### Restaurant APIs
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
 | GET | `/api/restaurants/` | Search restaurants |
-| GET | `/api/restaurants/{restaurant_id}/menu` | Retrieve restaurant menu |
+| GET | `/api/restaurants/{restaurant_id}/menu` | Get restaurant menu |
 
 ### Cart APIs
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/cart/add` | Add dish to cart |
+| POST | `/api/cart/add` | Add a dish |
 | GET | `/api/cart/` | View cart |
-| DELETE | `/api/cart/{dish_id}` | Remove dish |
+| DELETE | `/api/cart/{dish_id}` | Remove a dish |
 | DELETE | `/api/cart/clear` | Clear cart |
 
 ### Authentication APIs
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/eval/token` | Create evaluation token |
-| GET | `/api/me` | Retrieve authenticated profile |
+| POST | `/api/eval/token` | Generate evaluation token |
+| GET | `/api/me` | Get authenticated profile |
 
 ### Order APIs
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
 | POST | `/api/orders/preview` | Preview an order |
 | POST | `/api/orders/place` | Place a confirmed order |
-| GET | `/api/orders/` | List user orders |
-| GET | `/api/orders/{order_id}` | Track an order |
+| GET | `/api/orders/` | Get user orders |
+| GET | `/api/orders/{order_id}` | Get order information |
 | POST | `/api/orders/{order_id}/cancel` | Cancel an order |
 
 ### AI API
 
-| Method | Endpoint | Purpose |
+| Method | Endpoint | Description |
 |---|---|---|
-| POST | `/api/chat` | Conversational AI interaction |
+| POST | `/api/chat` | Send a message to the AI assistant |
 
 ---
 
-## 10. Evaluation and Testing
+## 10. Evaluation
 
-The project includes an evaluation suite containing 25 test intents.
+I created an evaluation script to test the agent with different food-ordering scenarios.
 
-### Latest Recorded Results
+The latest recorded results are:
 
 | Metric | Result |
 |---|---:|
-| Total Intents | 25 |
-| Successful Intents | 20 |
-| Failed Intents | 5 |
+| Total Test Cases | 25 |
+| Successful Tests | 20 |
+| Failed Tests | 5 |
 | Success Rate | 80% |
 | Average Latency | 8.06 seconds |
 
-Run the evaluation suite:
+To run the evaluation:
 
 ```bash
 python -m evals.run_evals
 ```
 
-Evaluation results help identify issues in agent behavior, tool execution, and constraint handling.
+The evaluation helps me understand how well the agent handles requests and where additional improvements are needed.
 
 ---
 
-## 11. Deployment Architecture
+## 11. Deployment
 
-The application is deployed using Render.
+I deployed Twiggy Genie using Render.
 
-| Service | Deployment Type |
+The application runs through separate services:
+
+| Component | Render Service |
 |---|---|
-| Frontend | Render Static Site |
-| Backend | Render Web Service |
-| MCP Server | Render Web Service |
-| Database | Render PostgreSQL |
+| Frontend | Static Site |
+| Backend | Web Service |
+| MCP Server | Web Service |
+| Database | PostgreSQL |
 
-### Production Endpoints
+### Live Endpoints
 
-**Frontend**
+- **Frontend:** https://twiggy-genie-frontend-lmjr.onrender.com
+- **Backend:** https://twiggy-genie-26ii.onrender.com
+- **MCP Server:** https://twiggy-genie-mcp-k9zj.onrender.com/mcp
+- **API Documentation:** https://twiggy-genie-26ii.onrender.com/docs
 
-https://twiggy-genie-frontend-lmjr.onrender.com
-
-**Backend**
-
-https://twiggy-genie-26ii.onrender.com
-
-**MCP Server**
-
-https://twiggy-genie-mcp-k9zj.onrender.com/mcp
-
-**API Documentation**
-
-https://twiggy-genie-26ii.onrender.com/docs
-
-Environment variables are configured through the deployment platform. API keys, database credentials, and authentication tokens must not be committed to GitHub.
+Environment variables and credentials are configured through Render. Actual API keys and database credentials are not included in the repository.
 
 ---
 
-## 12. Technical Decisions and Trade-offs
+## 12. Why I Chose These Technologies
 
-### FastAPI
+**FastAPI:** I used FastAPI because it makes it easier to build APIs, validate requests, and maintain backend functionality.
 
-FastAPI was selected because it supports structured request validation, dependency injection, automatic API documentation, and asynchronous application development.
+**PostgreSQL:** I needed a relational database to manage users, restaurants, dishes, carts, and orders.
 
-### PostgreSQL
+**Google Gemini:** I used Gemini to understand natural-language requests and power the conversational assistant.
 
-PostgreSQL provides persistent relational storage for users, restaurants, menus, carts, and orders.
+**MCP:** I used MCP to make application functions available to the AI assistant as structured tools.
 
-### MCP
+**Separate MCP Server:** Keeping the MCP server separate from the main backend makes the AI integration easier to manage and deploy independently.
 
-MCP provides a standardized way to expose commerce operations as structured tools, allowing the AI agent to interact with external functionality without embedding all business operations inside the language model.
+**Order Preview:** I implemented a confirmation process so that orders are validated before they are actually placed.
 
-### Separate MCP Server
-
-The MCP server runs separately from the main backend. This provides a dedicated interface for AI tool communication and allows the services to be deployed independently.
-
-### Preview-Based Ordering
-
-A confirmation-based ordering process was selected to prevent accidental purchases and validate that the cart has not changed since the preview.
-
-### Backend-Enforced Guardrails
-
-Important restrictions are checked by backend business logic rather than trusting the AI model to enforce them independently.
+**Backend Validation:** I kept important business rules in the backend rather than trusting the AI model alone.
 
 ---
 
 ## 13. Future Improvements
 
-Potential improvements include:
+There are a few things I would like to add in future versions:
 
 - Live delivery location tracking.
 - Voice-based food ordering.
-- Hinglish conversational support.
-- Group food ordering.
-- Personalized recommendations.
-- Improved evaluation coverage.
-- Better response latency and scalability.
+- Hinglish support.
+- Group ordering.
+- More personalized recommendations.
+- Better response speed.
+- More evaluation scenarios.
 
 ---
 
 ## Conclusion
 
-Twiggy Genie demonstrates how conversational AI can be integrated with real commerce workflows using Google Gemini, FastAPI, PostgreSQL, and Model Context Protocol.
+Building Twiggy Genie gave me practical experience in connecting AI with an actual application.
 
-The architecture separates the user interface, backend business logic, AI reasoning, and tool execution.
+I worked on the frontend, backend APIs, database operations, Gemini integration, MCP tools, authentication, order validation, and deployment.
 
-This separation makes the application easier to maintain, extend, and improve while keeping critical ordering and safety validations within the backend.
+The main thing I wanted to achieve was an application where an AI assistant can do more than provide answers. It can interact with real application features through structured tools.
+
+That is the main idea behind Twiggy Genie.
