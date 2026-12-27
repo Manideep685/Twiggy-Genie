@@ -1,5 +1,6 @@
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+
 from app.database import engine, Base
 from app.models import entities
 from app.routers import restaurants, menus, carts, auth, orders, chat
@@ -12,10 +13,13 @@ app = FastAPI(
     version="1.1.0",
 )
 
-# Vite development server. Restrict this list to your deployed frontend origin later.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+        "https://twiggy-genie-frontend-lmjr.onrender.com",
+    ],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -28,9 +32,14 @@ app.include_router(auth.router)
 app.include_router(orders.router)
 app.include_router(chat.router)
 
+
 @app.get("/")
 def home():
-    return {"message": "Welcome to Twiggy Genie!", "status": "Running"}
+    return {
+        "message": "Welcome to Twiggy Genie!",
+        "status": "Running"
+    }
+
 
 @app.get("/health")
 def health_check():
