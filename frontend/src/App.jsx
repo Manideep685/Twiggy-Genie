@@ -3,7 +3,7 @@ import {
   Bot, Search, ShoppingBag, MapPin, Clock3, Star, Leaf,
   Send, Plus, Utensils, Sparkles, RefreshCw, ShieldCheck,
   X, CheckCircle2, AlertCircle, LogOut, MessageCircle,
-  ChevronRight, Trash2
+  ChevronRight, Trash2, ClipboardList, Package, Truck
 } from 'lucide-react'
 
 const API = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000'
@@ -37,6 +37,11 @@ export default function App() {
   const [cart, setCart] = useState({ items: [], total: 0 })
   const [preview, setPreview] = useState(null)
   const [highValueConfirmed, setHighValueConfirmed] = useState(false)
+
+  // Order tracking
+  const [orders, setOrders] = useState([])
+  const [selectedOrder, setSelectedOrder] = useState(null)
+  const [ordersBusy, setOrdersBusy] = useState(false)
 
   const [chatInput, setChatInput] = useState('')
   const [chatMessages, setChatMessages] = useState([
@@ -110,10 +115,29 @@ export default function App() {
     }
   }, [api, token])
 
+  // Refresh order history
+  const refreshOrders = useCallback(async () => {
+    if (!token) return
+
+    setOrdersBusy(true)
+
+    try {
+      const data = await api('/api/orders/')
+      setOrders(data.orders || [])
+    } catch (e) {
+      setError(getError(e))
+    } finally {
+      setOrdersBusy(false)
+    }
+  }, [api, token])
+
   useEffect(() => {
+    if (!token) return
+
     refreshProfile()
     refreshCart()
-  }, [refreshProfile, refreshCart])
+    refreshOrders()
+  }, [token, refreshProfile, refreshCart, refreshOrders])
 
   useEffect(() => {
     if (notice || error) {
@@ -352,6 +376,10 @@ export default function App() {
       setPreview(null)
 
       await refreshCart()
+      await refreshOrders()
+
+      setSelectedOrder(null)
+      setTab('orders')
 
       setChatMessages(m => [
         ...m,
@@ -364,6 +392,51 @@ export default function App() {
       setError(getError(e))
     } finally {
       setBusy(false)
+    }
+  }
+
+  // Track order details
+  const trackOrder = async orderId => {
+    setOrdersBusy(true)
+    setError('')
+
+    try {
+      const data = await api(`/api/orders/${encodeURIComponent(orderId)}`)
+      setSelectedOrder(data.order || data)
+      setTab('orders')
+    } catch (e) {
+      setError(getError(e))
+    } finally {
+      setOrdersBusy(false)
+    }
+  }
+
+  // Cancel order
+  const cancelOrder = async orderId => {
+    if (!window.confirm(`Are you sure you want to cancel order #${orderId}?`)) {
+      return
+    }
+
+    setOrdersBusy(true)
+    setError('')
+
+    try {
+      const data = await api(
+        `/api/orders/${encodeURIComponent(orderId)}/cancel`,
+        { method: 'POST' }
+      )
+
+      setNotice(data.message || `Order #${orderId} cancelled.`)
+
+      await refreshOrders()
+
+      if (selectedOrder?.id === orderId || selectedOrder?.order_id === orderId) {
+        await trackOrder(orderId)
+      }
+    } catch (e) {
+      setError(getError(e))
+    } finally {
+      setOrdersBusy(false)
     }
   }
 
@@ -414,6 +487,9 @@ export default function App() {
     setSelected(null)
     setPreview(null)
     setCart({ items: [], total: 0 })
+    setOrders([])
+    setSelectedOrder(null)
+    setTab('discover')
 
     setChatMessages([
       {
@@ -543,6 +619,18 @@ export default function App() {
         </button>
 
         <button
+          className={`nav-item ${tab === 'orders' ? 'active' : ''}`}
+          onClick={() => {
+            setTab('orders')
+            setSelectedOrder(null)
+            refreshOrders()
+          }}
+        >
+          <ClipboardList size={18} /> My Orders
+          <span className="nav-count">{orders.length}</span>
+        </button>
+
+        <button
           className={`nav-item ${tab === 'assistant' ? 'active' : ''}`}
           onClick={() => setTab('assistant')}
         >
@@ -579,7 +667,9 @@ export default function App() {
                 ? 'Discover your next favourite'
                 : tab === 'cart'
                   ? 'Your food basket'
-                  : 'Talk to your food genie'}
+                  : tab === 'orders'
+                    ? 'Your orders'
+                    : 'Talk to your food genie'}
             </h2>
           </div>
 
@@ -904,6 +994,140 @@ export default function App() {
                   </div>
                 )}
               </aside>
+            </section>
+          )}
+
+          {/* MY ORDERS */}
+          {tab === 'orders' && (
+            <section className="orders-layout">
+              <div className="cart-list">
+                <div className="section-heading">
+                  <div>
+                    <div className="eyebrow">YOUR FOOD JOURNEY</div>
+                    <h3>My Orders</h3>
+                  </div>
+
+                  <button
+                    className="text-btn"
+                    onClick={refreshOrders}
+                    disabled={ordersBusy}
+                  >
+                    <RefreshCw size={14} className={ordersBusy ? 'spin' : ''} />
+                    Refresh
+                  </button>
+                </div>
+
+                {ordersBusy && orders.length === 0 ? (
+                  <div className="empty-state">Loading your orders...</div>
+                ) : orders.length > 0 ? (
+                  orders.map(order => {
+                    const orderId = order.order_id ?? order.id
+                    const status = String(order.status || 'PLACED').toUpperCase()
+
+                    return (
+                      <article className="cart-row" key={orderId}>
+                        <div className="cart-food-icon">
+                          <Package size={23} />
+                        </div>
+
+                        <div className="cart-item-main">
+                          <strong>Order #{orderId}</strong>
+
+                          <small>
+                            {order.items?.length || 0} item(s)
+                            {order.created_at
+                              ? ` · ${new Date(order.created_at).toLocaleString('en-IN')}`
+                              : ''}
+                          </small>
+
+                          <small>
+                            Status: <strong>{status}</strong>
+                          </small>
+                        </div>
+
+                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '9px' }}>
+                          <strong>{money(order.total_amount)}</strong>
+
+                          <button
+                            className="text-btn"
+                            onClick={() => trackOrder(orderId)}
+                            disabled={ordersBusy}
+                          >
+                            <Truck size={14} /> Track Order
+                          </button>
+
+                          {!['CANCELLED', 'DELIVERED'].includes(status) && (
+                            <button
+                              className="text-btn"
+                              onClick={() => cancelOrder(orderId)}
+                              disabled={ordersBusy}
+                            >
+                              <X size={14} /> Cancel
+                            </button>
+                          )}
+                        </div>
+                      </article>
+                    )
+                  })
+                ) : (
+                  <div className="empty-cart">
+                    <div>📦</div>
+                    <h3>No orders yet</h3>
+                    <p>Your placed orders will appear here.</p>
+                    <button className="primary" onClick={() => setTab('discover')}>
+                      Explore restaurants
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {selectedOrder && (
+                <aside className="summary-card">
+                  <div className="eyebrow">ORDER DETAILS</div>
+                  <h3>Order #{selectedOrder.order_id ?? selectedOrder.id}</h3>
+
+                  <div className="summary-line">
+                    <span>Current status</span>
+                    <strong>{selectedOrder.status || 'PLACED'}</strong>
+                  </div>
+
+                  <div className="summary-divider" />
+
+                  <div className="preview-head">
+                    <Package size={17} /> Items
+                  </div>
+
+                  {(selectedOrder.items || []).map((item, index) => (
+                    <div className="summary-line" key={item.dish_id || index}>
+                      <span>
+                        {item.dish_name || item.name || 'Dish'} × {item.quantity || 1}
+                      </span>
+                      <strong>
+                        {money(item.subtotal ?? item.price)}
+                      </strong>
+                    </div>
+                  ))}
+
+                  <div className="summary-divider" />
+
+                  <div className="summary-line total-line">
+                    <span>Order total</span>
+                    <strong>{money(selectedOrder.total_amount)}</strong>
+                  </div>
+
+                  <div className="safe-note">
+                    <Truck size={15} />
+                    Order status is shown from the saved order record. Live GPS tracking is not available.
+                  </div>
+
+                  <button
+                    className="primary full"
+                    onClick={() => setSelectedOrder(null)}
+                  >
+                    Close details
+                  </button>
+                </aside>
+              )}
             </section>
           )}
 
